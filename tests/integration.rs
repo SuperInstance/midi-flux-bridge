@@ -182,9 +182,9 @@ fn test_groove_straight() {
 #[test]
 fn test_groove_triplet_ratio() {
     let tmpl = triplet_template();
-    // 2:1 ratio means ratios are [2/3, 1/3]
-    assert!((tmpl.ratios[0] - 2.0 / 3.0).abs() < 0.01);
-    assert!((tmpl.ratios[1] - 1.0 / 3.0).abs() < 0.01);
+    // 2:1 ratio, averaging 1: ratios are [4/3, 2/3]
+    assert!((tmpl.ratios[0] - 4.0 / 3.0).abs() < 0.01);
+    assert!((tmpl.ratios[1] - 2.0 / 3.0).abs() < 0.01);
 }
 
 #[test]
