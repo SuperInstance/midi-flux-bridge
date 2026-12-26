@@ -3,8 +3,8 @@
 //! Converts tensor contraction results (agent timing schedules) into
 //! concrete FLUX timing bytecode that a conductor can execute.
 
-use crate::{AgentTiming, FluxOp, FluxSchedule, ScheduleError, MAX_BEATS};
 use crate::tensor_schedule::TensorSchedule;
+use crate::{AgentTiming, FluxOp, FluxSchedule, ScheduleError, MAX_BEATS};
 
 /// Bridge a TensorSchedule into a FLUX bytecode schedule.
 ///
@@ -31,7 +31,10 @@ pub fn bridge_schedule(schedule: &TensorSchedule) -> Result<FluxSchedule, Schedu
 
     // Set cadences for each agent
     for agent in &schedule.agents {
-        ops.push(FluxOp::CadenceSet(agent.agent_id.clone(), agent.cadence.clone()));
+        ops.push(FluxOp::CadenceSet(
+            agent.agent_id.clone(),
+            agent.cadence.clone(),
+        ));
     }
 
     // Sync barrier to ensure all agents are configured
@@ -67,10 +70,13 @@ pub fn bridge_schedule(schedule: &TensorSchedule) -> Result<FluxSchedule, Schedu
     ops.push(FluxOp::SyncBarrier(agent_count));
     ops.push(FluxOp::Halt);
 
-    let total_duration = ops.iter().map(|op| match op {
-        FluxOp::Wait(ms) => *ms,
-        _ => 0.0,
-    }).sum();
+    let total_duration = ops
+        .iter()
+        .map(|op| match op {
+            FluxOp::Wait(ms) => *ms,
+            _ => 0.0,
+        })
+        .sum();
 
     Ok(FluxSchedule {
         ops,
@@ -86,7 +92,10 @@ pub fn bridge_single_agent(
 ) -> Result<FluxSchedule, ScheduleError> {
     let beats = agent.beat_timestamps(duration_ms)?;
     let mut ops = vec![FluxOp::TempoChange(agent.bpm)];
-    ops.push(FluxOp::CadenceSet(agent.agent_id.clone(), agent.cadence.clone()));
+    ops.push(FluxOp::CadenceSet(
+        agent.agent_id.clone(),
+        agent.cadence.clone(),
+    ));
 
     let mut last_time = 0.0;
     for t in beats {
@@ -99,10 +108,13 @@ pub fn bridge_single_agent(
     }
     ops.push(FluxOp::Halt);
 
-    let total_duration = ops.iter().map(|op| match op {
-        FluxOp::Wait(ms) => *ms,
-        _ => 0.0,
-    }).sum();
+    let total_duration = ops
+        .iter()
+        .map(|op| match op {
+            FluxOp::Wait(ms) => *ms,
+            _ => 0.0,
+        })
+        .sum();
 
     Ok(FluxSchedule {
         ops,
@@ -125,9 +137,13 @@ mod tests {
 
     #[test]
     fn test_bridge_single_agent_regular() {
-        let schedule = TensorSchedule::from_agents(vec![
-            AgentTiming::new("a1", 120.0, 0.0, 0.0, Cadence::Regular { interval_ms: 500.0 }),
-        ]);
+        let schedule = TensorSchedule::from_agents(vec![AgentTiming::new(
+            "a1",
+            120.0,
+            0.0,
+            0.0,
+            Cadence::Regular { interval_ms: 500.0 },
+        )]);
         let flux = bridge_schedule(&schedule).unwrap();
         // Should start with TempoChange, CadenceSet, SyncBarrier, then events
         assert!(flux.ops.len() > 3);
@@ -139,43 +155,79 @@ mod tests {
     #[test]
     fn test_bridge_two_agents_different_offsets() {
         let schedule = TensorSchedule::from_agents(vec![
-            AgentTiming::new("a1", 120.0, 0.0, 0.0, Cadence::Regular { interval_ms: 500.0 }),
-            AgentTiming::new("a2", 120.0, 0.0, 250.0, Cadence::Regular { interval_ms: 500.0 }),
+            AgentTiming::new(
+                "a1",
+                120.0,
+                0.0,
+                0.0,
+                Cadence::Regular { interval_ms: 500.0 },
+            ),
+            AgentTiming::new(
+                "a2",
+                120.0,
+                0.0,
+                250.0,
+                Cadence::Regular { interval_ms: 500.0 },
+            ),
         ]);
         let flux = bridge_schedule(&schedule).unwrap();
         assert_eq!(flux.agent_count, 2);
 
         // Verify signals are interleaved: a1 at 0, a2 at 250, a1 at 500, a2 at 750
-        let signals: Vec<&str> = flux.ops.iter().filter_map(|op| match op {
-            FluxOp::Signal(id) => Some(id.as_str()),
-            _ => None,
-        }).collect();
+        let signals: Vec<&str> = flux
+            .ops
+            .iter()
+            .filter_map(|op| match op {
+                FluxOp::Signal(id) => Some(id.as_str()),
+                _ => None,
+            })
+            .collect();
         assert!(signals.contains(&"a1"));
         assert!(signals.contains(&"a2"));
     }
 
     #[test]
     fn test_bridge_single_agent_function() {
-        let agent = AgentTiming::new("solo", 100.0, 0.0, 0.0, Cadence::Regular { interval_ms: 600.0 });
+        let agent = AgentTiming::new(
+            "solo",
+            100.0,
+            0.0,
+            0.0,
+            Cadence::Regular { interval_ms: 600.0 },
+        );
         let flux = bridge_single_agent(&agent, 1800.0).unwrap();
         assert_eq!(flux.agent_count, 1);
         assert!(flux.total_duration_ms > 0.0);
         // Should have 3 signals at 0, 600, 1200
-        let signal_count = flux.ops.iter().filter(|op| matches!(op, FluxOp::Signal(_))).count();
+        let signal_count = flux
+            .ops
+            .iter()
+            .filter(|op| matches!(op, FluxOp::Signal(_)))
+            .count();
         assert_eq!(signal_count, 3);
     }
 
     #[test]
     fn test_bridge_preserves_pattern_cadence() {
-        let schedule = TensorSchedule::from_agents(vec![
-            AgentTiming::new("p1", 120.0, 0.0, 0.0, Cadence::Pattern { beats: vec![200.0, 400.0, 200.0] }),
-        ]);
+        let schedule = TensorSchedule::from_agents(vec![AgentTiming::new(
+            "p1",
+            120.0,
+            0.0,
+            0.0,
+            Cadence::Pattern {
+                beats: vec![200.0, 400.0, 200.0],
+            },
+        )]);
         let flux = bridge_schedule(&schedule).unwrap();
         // Check that a CadenceSet op is present with the pattern
-        let cadence_ops: Vec<&Cadence> = flux.ops.iter().filter_map(|op| match op {
-            FluxOp::CadenceSet(_, c) => Some(c),
-            _ => None,
-        }).collect();
+        let cadence_ops: Vec<&Cadence> = flux
+            .ops
+            .iter()
+            .filter_map(|op| match op {
+                FluxOp::CadenceSet(_, c) => Some(c),
+                _ => None,
+            })
+            .collect();
         assert_eq!(cadence_ops.len(), 1);
         assert!(matches!(cadence_ops[0], Cadence::Pattern { .. }));
     }

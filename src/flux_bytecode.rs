@@ -136,7 +136,11 @@ mod tests {
     #[test]
     fn test_builder_full_sequence() {
         let mut builder = FluxBuilder::new();
-        builder.wait(500.0).signal("a1").signal("a2").sync_barrier(2)
+        builder
+            .wait(500.0)
+            .signal("a1")
+            .signal("a2")
+            .sync_barrier(2)
             .tempo_change(140.0)
             .cadence_set("a1", Cadence::Regular { interval_ms: 428.0 })
             .halt();
@@ -148,7 +152,11 @@ mod tests {
 
     #[test]
     fn test_compute_duration() {
-        let ops = vec![FluxOp::Wait(100.0), FluxOp::Signal("a".into()), FluxOp::Wait(200.0)];
+        let ops = vec![
+            FluxOp::Wait(100.0),
+            FluxOp::Signal("a".into()),
+            FluxOp::Wait(200.0),
+        ];
         assert_eq!(compute_duration(&ops), 300.0);
     }
 

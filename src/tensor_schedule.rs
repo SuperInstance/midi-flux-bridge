@@ -15,9 +15,7 @@ pub struct TensorSchedule {
 impl TensorSchedule {
     /// Create an empty schedule.
     pub fn new() -> Self {
-        Self {
-            agents: Vec::new(),
-        }
+        Self { agents: Vec::new() }
     }
 
     /// Create a schedule from a list of agent timings.

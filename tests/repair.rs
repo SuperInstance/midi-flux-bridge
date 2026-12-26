@@ -39,7 +39,10 @@ fn swing_and_grooves_keep_the_tempo() {
         a.beat_timestamps(401.0).unwrap(),
         apply_swing(100.0, 0.3, 5, 0.0).unwrap(),
     ] {
-        assert!(got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-9), "{got:?}");
+        assert!(
+            got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-9),
+            "{got:?}"
+        );
     }
     for g in [triplet_template(), dotted_template(), custom_template(0.4)] {
         assert!((g.average_ratio() - 1.0).abs() < 1e-12, "{}", g.name);

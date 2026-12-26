@@ -122,7 +122,10 @@ mod tests {
         };
         let result = execute_schedule(&schedule, 120.0).unwrap();
         assert!(result.final_state.active_agents.contains(&"agent-a".into()));
-        let fired = result.events.iter().any(|e| matches!(&e.event, ConductedEventType::SignalFired(id) if id == "agent-a"));
+        let fired = result
+            .events
+            .iter()
+            .any(|e| matches!(&e.event, ConductedEventType::SignalFired(id) if id == "agent-a"));
         assert!(fired);
     }
 
@@ -149,7 +152,10 @@ mod tests {
             agent_count: 2,
         };
         let result = execute_schedule(&schedule, 120.0).unwrap();
-        let barrier_event = result.events.iter().find(|e| matches!(&e.event, ConductedEventType::BarrierReached { .. }));
+        let barrier_event = result
+            .events
+            .iter()
+            .find(|e| matches!(&e.event, ConductedEventType::BarrierReached { .. }));
         assert!(barrier_event.is_some());
         if let Some(e) = barrier_event {
             if let ConductedEventType::BarrierReached { required, achieved } = &e.event {

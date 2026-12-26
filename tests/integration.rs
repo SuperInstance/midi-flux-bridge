@@ -1,18 +1,26 @@
 //! Integration tests for the full midi-flux-bridge pipeline.
 
-use midi_flux_bridge::*;
 use midi_flux_bridge::alignment::*;
 use midi_flux_bridge::bridge::*;
 use midi_flux_bridge::conductor::*;
 use midi_flux_bridge::flux_bytecode::*;
 use midi_flux_bridge::swing::*;
 use midi_flux_bridge::tensor_schedule::*;
+use midi_flux_bridge::*;
 
 // --- Agent Timing Construction ---
 
 #[test]
 fn test_agent_timing_construction() {
-    let agent = AgentTiming::new("alpha", 140.0, 0.3, 50.0, Cadence::Regular { interval_ms: 428.57 });
+    let agent = AgentTiming::new(
+        "alpha",
+        140.0,
+        0.3,
+        50.0,
+        Cadence::Regular {
+            interval_ms: 428.57,
+        },
+    );
     assert_eq!(agent.agent_id, "alpha");
     assert_eq!(agent.bpm, 140.0);
     assert_eq!(agent.swing, 0.3);
@@ -27,7 +35,9 @@ fn test_cadence_regular() {
 
 #[test]
 fn test_cadence_pattern() {
-    let c = Cadence::Pattern { beats: vec![100.0, 200.0, 300.0] };
+    let c = Cadence::Pattern {
+        beats: vec![100.0, 200.0, 300.0],
+    };
     if let Cadence::Pattern { beats } = c {
         assert_eq!(beats.len(), 3);
     }
@@ -63,9 +73,17 @@ fn test_signal_fires_for_correct_agent() {
     };
     let result = conductor::execute_schedule(&schedule, 120.0).unwrap();
     assert!(result.final_state.active_agents.contains(&"agent-x".into()));
-    let signals: Vec<_> = result.events.iter().filter_map(|e| {
-        if let ConductedEventType::SignalFired(id) = &e.event { Some(id.clone()) } else { None }
-    }).collect();
+    let signals: Vec<_> = result
+        .events
+        .iter()
+        .filter_map(|e| {
+            if let ConductedEventType::SignalFired(id) = &e.event {
+                Some(id.clone())
+            } else {
+                None
+            }
+        })
+        .collect();
     assert_eq!(signals, vec!["agent-x"]);
 }
 
@@ -97,10 +115,7 @@ fn test_sync_barrier_blocks_until_n() {
 #[test]
 fn test_sync_barrier_insufficient() {
     let schedule = FluxSchedule {
-        ops: vec![
-            FluxOp::Signal("a1".into()),
-            FluxOp::SyncBarrier(3),
-        ],
+        ops: vec![FluxOp::Signal("a1".into()), FluxOp::SyncBarrier(3)],
         total_duration_ms: 0.0,
         agent_count: 1,
     };
@@ -128,9 +143,13 @@ fn test_tempo_change_updates_bpm() {
 
 #[test]
 fn test_tensor_to_flux_conversion() {
-    let schedule = TensorSchedule::from_agents(vec![
-        AgentTiming::new("a1", 120.0, 0.0, 0.0, Cadence::Regular { interval_ms: 500.0 }),
-    ]);
+    let schedule = TensorSchedule::from_agents(vec![AgentTiming::new(
+        "a1",
+        120.0,
+        0.0,
+        0.0,
+        Cadence::Regular { interval_ms: 500.0 },
+    )]);
     let flux = bridge_schedule(&schedule).unwrap();
     assert!(flux.ops.len() > 3);
     assert!(matches!(flux.ops[0], FluxOp::TempoChange(120.0)));
@@ -164,8 +183,8 @@ fn test_groove_straight() {
 fn test_groove_triplet_ratio() {
     let tmpl = triplet_template();
     // 2:1 ratio means ratios are [2/3, 1/3]
-    assert!((tmpl.ratios[0] - 2.0/3.0).abs() < 0.01);
-    assert!((tmpl.ratios[1] - 1.0/3.0).abs() < 0.01);
+    assert!((tmpl.ratios[0] - 2.0 / 3.0).abs() < 0.01);
+    assert!((tmpl.ratios[1] - 1.0 / 3.0).abs() < 0.01);
 }
 
 #[test]
@@ -200,8 +219,20 @@ fn test_alignment_detects_drift() {
 fn test_full_pipeline_tensor_to_conductor() {
     // Create a tensor schedule
     let schedule = TensorSchedule::from_agents(vec![
-        AgentTiming::new("voice-1", 120.0, 0.0, 0.0, Cadence::Regular { interval_ms: 500.0 }),
-        AgentTiming::new("voice-2", 120.0, 0.0, 250.0, Cadence::Regular { interval_ms: 500.0 }),
+        AgentTiming::new(
+            "voice-1",
+            120.0,
+            0.0,
+            0.0,
+            Cadence::Regular { interval_ms: 500.0 },
+        ),
+        AgentTiming::new(
+            "voice-2",
+            120.0,
+            0.0,
+            250.0,
+            Cadence::Regular { interval_ms: 500.0 },
+        ),
     ]);
 
     // Bridge to flux bytecode
@@ -219,8 +250,20 @@ fn test_full_pipeline_tensor_to_conductor() {
 #[test]
 fn test_multi_agent_different_cadences_interleaved() {
     let schedule = TensorSchedule::from_agents(vec![
-        AgentTiming::new("fast", 160.0, 0.0, 0.0, Cadence::Regular { interval_ms: 375.0 }),
-        AgentTiming::new("slow", 80.0, 0.0, 0.0, Cadence::Regular { interval_ms: 750.0 }),
+        AgentTiming::new(
+            "fast",
+            160.0,
+            0.0,
+            0.0,
+            Cadence::Regular { interval_ms: 375.0 },
+        ),
+        AgentTiming::new(
+            "slow",
+            80.0,
+            0.0,
+            0.0,
+            Cadence::Regular { interval_ms: 750.0 },
+        ),
     ]);
 
     let flux = bridge_schedule(&schedule).unwrap();
@@ -231,12 +274,16 @@ fn test_multi_agent_different_cadences_interleaved() {
     assert!(result.final_state.active_agents.contains(&"slow".into()));
 
     // Fast agent should have more signal events
-    let fast_signals = result.events.iter().filter(|e| {
-        matches!(&e.event, ConductedEventType::SignalFired(id) if id == "fast")
-    }).count();
-    let slow_signals = result.events.iter().filter(|e| {
-        matches!(&e.event, ConductedEventType::SignalFired(id) if id == "slow")
-    }).count();
+    let fast_signals = result
+        .events
+        .iter()
+        .filter(|e| matches!(&e.event, ConductedEventType::SignalFired(id) if id == "fast"))
+        .count();
+    let slow_signals = result
+        .events
+        .iter()
+        .filter(|e| matches!(&e.event, ConductedEventType::SignalFired(id) if id == "slow"))
+        .count();
     assert!(fast_signals > slow_signals);
 }
 
@@ -281,7 +328,15 @@ fn test_serde_roundtrip_flux_schedule() {
 
 #[test]
 fn test_serde_roundtrip_agent_timing() {
-    let agent = AgentTiming::new("test", 120.0, 0.3, 50.0, Cadence::Pattern { beats: vec![100.0, 200.0] });
+    let agent = AgentTiming::new(
+        "test",
+        120.0,
+        0.3,
+        50.0,
+        Cadence::Pattern {
+            beats: vec![100.0, 200.0],
+        },
+    );
     let json = serde_json::to_string(&agent).unwrap();
     let parsed: AgentTiming = serde_json::from_str(&json).unwrap();
     assert_eq!(parsed, agent);
@@ -290,8 +345,14 @@ fn test_serde_roundtrip_agent_timing() {
 #[test]
 fn test_builder_pattern_chaining() {
     let mut builder = FluxBuilder::new();
-    builder.tempo_change(130.0)
-        .cadence_set("drums", Cadence::Regular { interval_ms: 461.54 })
+    builder
+        .tempo_change(130.0)
+        .cadence_set(
+            "drums",
+            Cadence::Regular {
+                interval_ms: 461.54,
+            },
+        )
         .sync_barrier(1)
         .wait(461.54)
         .signal("drums")
@@ -308,6 +369,6 @@ fn test_alignment_cumulative_drift_grows() {
     assert!((drifts[9] - 100.0).abs() < 0.01);
     // Drift should be monotonically increasing
     for i in 1..drifts.len() {
-        assert!(drifts[i] >= drifts[i-1]);
+        assert!(drifts[i] >= drifts[i - 1]);
     }
 }

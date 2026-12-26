@@ -93,7 +93,8 @@ pub fn check_bpm_compatibility(
         .iter()
         .map(|agent| {
             let agent_beats = (duration_ms / (60_000.0 / agent.bpm)).floor();
-            let drift = Some((ref_beats - agent_beats).abs() * ref_beat_ms).filter(|d| d.is_finite());
+            let drift =
+                Some((ref_beats - agent_beats).abs() * ref_beat_ms).filter(|d| d.is_finite());
             AgentDrift {
                 agent_id: agent.agent_id.clone(),
                 expected_time_ms: duration_ms,
@@ -131,14 +132,8 @@ mod tests {
 
     #[test]
     fn test_alignment_passes_for_on_time_agents() {
-        let expected = vec![
-            ("a1".into(), 0.0),
-            ("a2".into(), 500.0),
-        ];
-        let actual = vec![
-            ("a1".into(), 0.0),
-            ("a2".into(), 500.0),
-        ];
+        let expected = vec![("a1".into(), 0.0), ("a2".into(), 500.0)];
+        let actual = vec![("a1".into(), 0.0), ("a2".into(), 500.0)];
         let result = check_alignment(&expected, &actual, 10.0);
         assert!(result.aligned);
         assert_eq!(result.max_drift_ms.unwrap(), 0.0);
@@ -146,14 +141,8 @@ mod tests {
 
     #[test]
     fn test_alignment_detects_drift() {
-        let expected = vec![
-            ("a1".into(), 0.0),
-            ("a2".into(), 500.0),
-        ];
-        let actual = vec![
-            ("a1".into(), 0.0),
-            ("a2".into(), 520.0),
-        ];
+        let expected = vec![("a1".into(), 0.0), ("a2".into(), 500.0)];
+        let actual = vec![("a1".into(), 0.0), ("a2".into(), 520.0)];
         let result = check_alignment(&expected, &actual, 10.0);
         assert!(!result.aligned);
         assert_eq!(result.max_drift_ms.unwrap(), 20.0);
@@ -161,14 +150,8 @@ mod tests {
 
     #[test]
     fn test_alignment_within_tolerance() {
-        let expected = vec![
-            ("a1".into(), 0.0),
-            ("a2".into(), 500.0),
-        ];
-        let actual = vec![
-            ("a1".into(), 2.0),
-            ("a2".into(), 498.0),
-        ];
+        let expected = vec![("a1".into(), 0.0), ("a2".into(), 500.0)];
+        let actual = vec![("a1".into(), 2.0), ("a2".into(), 498.0)];
         let result = check_alignment(&expected, &actual, 10.0);
         assert!(result.aligned);
         assert!(result.max_drift_ms.unwrap() <= 10.0);
@@ -177,8 +160,20 @@ mod tests {
     #[test]
     fn test_bpm_compatibility_same_bpm() {
         let schedule = TensorSchedule::from_agents(vec![
-            AgentTiming::new("a1", 120.0, 0.0, 0.0, Cadence::Regular { interval_ms: 500.0 }),
-            AgentTiming::new("a2", 120.0, 0.0, 0.0, Cadence::Regular { interval_ms: 500.0 }),
+            AgentTiming::new(
+                "a1",
+                120.0,
+                0.0,
+                0.0,
+                Cadence::Regular { interval_ms: 500.0 },
+            ),
+            AgentTiming::new(
+                "a2",
+                120.0,
+                0.0,
+                0.0,
+                Cadence::Regular { interval_ms: 500.0 },
+            ),
         ]);
         let result = check_bpm_compatibility(&schedule, 5000.0, 50.0).unwrap();
         assert!(result.aligned);
@@ -193,9 +188,13 @@ mod tests {
 
     #[test]
     fn test_alignment_single_agent() {
-        let schedule = TensorSchedule::from_agents(vec![
-            AgentTiming::new("solo", 120.0, 0.0, 0.0, Cadence::Regular { interval_ms: 500.0 }),
-        ]);
+        let schedule = TensorSchedule::from_agents(vec![AgentTiming::new(
+            "solo",
+            120.0,
+            0.0,
+            0.0,
+            Cadence::Regular { interval_ms: 500.0 },
+        )]);
         let result = check_bpm_compatibility(&schedule, 5000.0, 10.0).unwrap();
         assert!(result.aligned);
     }
