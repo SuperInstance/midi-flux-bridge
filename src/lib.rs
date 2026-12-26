@@ -13,6 +13,34 @@
 //! - [`swing`] — Swing timing computation and groove templates
 //! - [`alignment`] — Agent alignment verification and drift detection
 
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
+
+/// Most beats or events any one call produces.
+pub const MAX_BEATS: usize = 1_000_000;
+
+/// Input that cannot be scheduled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScheduleError {
+    /// A time, tempo, swing or ratio is NaN, infinite or out of range, or a
+    /// pattern is empty.
+    BadValue,
+    /// The result would have more than [`MAX_BEATS`] entries.
+    TooLong,
+}
+
+impl std::fmt::Display for ScheduleError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::BadValue => "a value is missing or out of range",
+            Self::TooLong => "too many beats",
+        })
+    }
+}
+
+impl std::error::Error for ScheduleError {}
+
 pub mod alignment;
 pub mod bridge;
 pub mod conductor;
@@ -75,6 +103,9 @@ pub struct ConductorState {
     pub active_agents: Vec<String>,
     pub pending_barriers: usize,
     pub current_bpm: f64,
+    /// Agents that have signalled since the last barrier that was reached.
+    #[serde(default)]
+    pub signaled: Vec<String>,
 }
 
 impl ConductorState {
@@ -85,6 +116,7 @@ impl ConductorState {
             active_agents: Vec::new(),
             pending_barriers: 0,
             current_bpm: bpm,
+            signaled: Vec::new(),
         }
     }
 }

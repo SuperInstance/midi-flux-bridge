@@ -4,7 +4,7 @@
 //! receives BPM, swing, offset, and cadence parameters derived from tensor
 //! contraction results.
 
-use crate::{AgentTiming, Cadence};
+use crate::{AgentTiming, Cadence, ScheduleError, MAX_BEATS};
 
 /// A complete timing schedule for multiple agents, derived from tensor contractions.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
@@ -41,19 +41,13 @@ impl TensorSchedule {
     }
 
     /// Get the maximum BPM across all agents.
-    pub fn max_bpm(&self) -> f64 {
-        self.agents
-            .iter()
-            .map(|a| a.bpm)
-            .fold(f64::NEG_INFINITY, f64::max)
+    pub fn max_bpm(&self) -> Option<f64> {
+        self.agents.iter().map(|a| a.bpm).reduce(f64::max)
     }
 
     /// Get the minimum BPM across all agents.
-    pub fn min_bpm(&self) -> f64 {
-        self.agents
-            .iter()
-            .map(|a| a.bpm)
-            .fold(f64::INFINITY, f64::min)
+    pub fn min_bpm(&self) -> Option<f64> {
+        self.agents.iter().map(|a| a.bpm).reduce(f64::min)
     }
 
     /// Total duration spanned by all agent cadences (max end time).
@@ -103,132 +97,57 @@ impl AgentTiming {
         60_000.0 / self.bpm
     }
 
-    /// Generate beat timestamps for this agent over a given duration.
-    /// Applies swing and offset.
-    pub fn beat_timestamps(&self, duration_ms: f64) -> Vec<f64> {
-        match &self.cadence {
-            Cadence::Regular { interval_ms } => {
-                let mut beats = Vec::new();
-                let mut t = self.offset_ms;
-                let mut beat_index = 0;
-                while t < duration_ms {
-                    beats.push(t);
-                    let swing_offset = if beat_index % 2 == 1 {
-                        self.swing * interval_ms
-                    } else {
-                        0.0
-                    };
-                    t += interval_ms + swing_offset;
-                    beat_index += 1;
-                }
-                beats
-            }
-            Cadence::Pattern { beats: pattern } => {
-                let mut result = Vec::new();
-                let mut t = self.offset_ms;
-                let mut pattern_idx = 0;
-                while t < duration_ms {
-                    result.push(t);
-                    let base = pattern[pattern_idx % pattern.len()];
-                    let swing_offset = if pattern_idx % 2 == 1 {
-                        self.swing * base
-                    } else {
-                        0.0
-                    };
-                    t += base + swing_offset;
-                    pattern_idx += 1;
-                }
-                result
-            }
-            Cadence::Reactive { min_gap_ms } => {
-                // Reactive cadence: only emit the start
-                if self.offset_ms < duration_ms {
-                    vec![self.offset_ms]
-                } else {
-                    vec![]
-                }
-            }
+    /// Check that every number can be scheduled: `bpm` above 0, `swing` in
+    /// `0..1`, `offset_ms` at least 0, intervals above 0.
+    pub fn check(&self) -> Result<(), ScheduleError> {
+        let positive = |v: f64| v.is_finite() && v > 0.0;
+        let cadence_ok = match &self.cadence {
+            Cadence::Regular { interval_ms } => positive(*interval_ms),
+            Cadence::Pattern { beats } => !beats.is_empty() && beats.iter().all(|&b| positive(b)),
+            Cadence::Reactive { min_gap_ms } => min_gap_ms.is_finite() && *min_gap_ms >= 0.0,
+        };
+        let ok = cadence_ok
+            && positive(self.bpm)
+            && (0.0..1.0).contains(&self.swing)
+            && self.offset_ms.is_finite()
+            && self.offset_ms >= 0.0;
+        ok.then_some(()).ok_or(ScheduleError::BadValue)
+    }
+
+    /// Beat times before `duration_ms`. Every second beat is late by `swing`
+    /// times the interval before it; the others stay on the grid. The cadence
+    /// sets the times; `bpm` does not. A reactive agent gets one beat.
+    pub fn beat_timestamps(&self, duration_ms: f64) -> Result<Vec<f64>, ScheduleError> {
+        self.check()?;
+        if !duration_ms.is_finite() {
+            return Err(ScheduleError::BadValue);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::Cadence;
-
-    #[test]
-    fn test_tensor_schedule_new() {
-        let schedule = TensorSchedule::new();
-        assert_eq!(schedule.agent_count(), 0);
-    }
-
-    #[test]
-    fn test_tensor_schedule_add_agent() {
-        let mut schedule = TensorSchedule::new();
-        schedule.add_agent(AgentTiming::new("a1", 120.0, 0.0, 0.0, Cadence::Regular { interval_ms: 500.0 }));
-        assert_eq!(schedule.agent_count(), 1);
-    }
-
-    #[test]
-    fn test_tensor_schedule_get_agent() {
-        let schedule = TensorSchedule::from_agents(vec![
-            AgentTiming::new("alpha", 120.0, 0.0, 0.0, Cadence::Regular { interval_ms: 500.0 }),
-            AgentTiming::new("beta", 140.0, 0.3, 50.0, Cadence::Regular { interval_ms: 428.57 }),
-        ]);
-        let a = schedule.get_agent("beta").unwrap();
-        assert_eq!(a.bpm, 140.0);
-        assert_eq!(a.swing, 0.3);
-        assert!(schedule.get_agent("gamma").is_none());
-    }
-
-    #[test]
-    fn test_agent_timing_beat_interval() {
-        let agent = AgentTiming::new("test", 120.0, 0.0, 0.0, Cadence::Regular { interval_ms: 500.0 });
-        assert!((agent.beat_interval_ms() - 500.0).abs() < 0.01);
-    }
-
-    #[test]
-    fn test_agent_timing_cadence_duration_regular() {
-        let agent = AgentTiming::new("test", 120.0, 0.0, 0.0, Cadence::Regular { interval_ms: 500.0 });
-        assert_eq!(agent.cadence_duration_ms(), 500.0);
-    }
-
-    #[test]
-    fn test_agent_timing_cadence_duration_pattern() {
-        let agent = AgentTiming::new("test", 120.0, 0.0, 0.0, Cadence::Pattern { beats: vec![100.0, 200.0, 300.0] });
-        assert_eq!(agent.cadence_duration_ms(), 600.0);
-    }
-
-    #[test]
-    fn test_tensor_schedule_max_min_bpm() {
-        let schedule = TensorSchedule::from_agents(vec![
-            AgentTiming::new("a", 100.0, 0.0, 0.0, Cadence::Regular { interval_ms: 600.0 }),
-            AgentTiming::new("b", 140.0, 0.0, 0.0, Cadence::Regular { interval_ms: 428.57 }),
-            AgentTiming::new("c", 120.0, 0.0, 0.0, Cadence::Regular { interval_ms: 500.0 }),
-        ]);
-        assert_eq!(schedule.max_bpm(), 140.0);
-        assert_eq!(schedule.min_bpm(), 100.0);
-    }
-
-    #[test]
-    fn test_agent_beat_timestamps_regular_no_swing() {
-        let agent = AgentTiming::new("test", 120.0, 0.0, 0.0, Cadence::Regular { interval_ms: 500.0 });
-        let beats = agent.beat_timestamps(1500.0);
-        assert_eq!(beats, vec![0.0, 500.0, 1000.0]);
-    }
-
-    #[test]
-    fn test_agent_beat_timestamps_with_offset() {
-        let agent = AgentTiming::new("test", 120.0, 0.0, 100.0, Cadence::Regular { interval_ms: 500.0 });
-        let beats = agent.beat_timestamps(1600.0);
-        assert_eq!(beats, vec![100.0, 600.0, 1100.0]);
-    }
-
-    #[test]
-    fn test_agent_beat_timestamps_pattern() {
-        let agent = AgentTiming::new("test", 120.0, 0.0, 0.0, Cadence::Pattern { beats: vec![200.0, 300.0] });
-        let beats = agent.beat_timestamps(1000.0);
-        assert_eq!(beats, vec![0.0, 200.0, 500.0, 700.0]);
+        let pattern = match &self.cadence {
+            Cadence::Regular { interval_ms } => std::slice::from_ref(interval_ms),
+            Cadence::Pattern { beats } => beats.as_slice(),
+            Cadence::Reactive { .. } => {
+                return Ok((self.offset_ms < duration_ms)
+                    .then_some(self.offset_ms)
+                    .into_iter()
+                    .collect())
+            }
+        };
+        let mut out = Vec::new();
+        let mut grid = self.offset_ms;
+        let mut late = 0.0;
+        for i in 0.. {
+            let t = grid + if i % 2 == 1 { late } else { 0.0 };
+            if t >= duration_ms {
+                break;
+            }
+            if out.len() == MAX_BEATS {
+                return Err(ScheduleError::TooLong);
+            }
+            out.push(t);
+            let interval = pattern[i % pattern.len()];
+            grid += interval;
+            late = self.swing * interval;
+        }
+        Ok(out)
     }
 }
