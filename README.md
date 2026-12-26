@@ -114,7 +114,7 @@ fn main() -> Result<(), ScheduleError> {
 
 ## Pipeline
 
-```
+```text
 TensorSchedule (agent × time_slot × params)
         │
         ▼
