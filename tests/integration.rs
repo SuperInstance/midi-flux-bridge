@@ -160,7 +160,7 @@ fn test_tensor_to_flux_conversion() {
 #[test]
 fn test_swing_off_beats_delayed() {
     let beats = apply_swing(500.0, 0.5, 4, 0.0).unwrap();
-    // Beat 0 at 0, Beat 1 at 500 (no swing on even), Beat 2 at 500+500+250=1250
+    // The off-beat (beat 1) is late; beat 2 is back on the grid.
     assert!((beats[2] - 1000.0).abs() < 0.01);
 }
 

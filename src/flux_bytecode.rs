@@ -99,10 +99,8 @@ pub fn extract_agent_ids(ops: &[FluxOp]) -> Vec<String> {
     let mut ids = Vec::new();
     for op in ops {
         match op {
-            FluxOp::Signal(id) | FluxOp::CadenceSet(id, _) => {
-                if !ids.contains(id) {
-                    ids.push(id.clone());
-                }
+            FluxOp::Signal(id) | FluxOp::CadenceSet(id, _) if !ids.contains(id) => {
+                ids.push(id.clone());
             }
             _ => {}
         }
