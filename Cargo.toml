@@ -9,6 +9,9 @@ keywords = ["midi", "tensor", "flux", "timing", "coordination"]
 categories = ["multimedia", "data-structures"]
 exclude = ["target/", "src/connection.rs", "src/conservation.rs", "src/error.rs", "src/flux_node.rs", "src/midi_event.rs", "src/network.rs", "src/routing.rs"]
 
+homepage = "https://github.com/SuperInstance/midi-flux-bridge"
+documentation = "https://docs.rs/midi-flux-bridge"
+readme = "README.md"
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 
