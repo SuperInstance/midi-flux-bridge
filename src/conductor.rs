@@ -3,7 +3,7 @@
 //! Advances time, fires signals, handles sync barriers, and processes
 //! tempo changes in order.
 
-use crate::{Cadence, ConductorState, FluxOp, FluxSchedule};
+use crate::{ConductorState, FluxOp, FluxSchedule, ScheduleError};
 
 /// A recorded event from conductor execution.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -30,132 +30,71 @@ pub struct ConductedResult {
     pub final_state: ConductorState,
 }
 
-/// Execute a complete FLUX schedule and return all events.
-pub fn execute_schedule(schedule: &FluxSchedule, initial_bpm: f64) -> ConductedResult {
+/// Run every op in order. Nothing is waited for in real time.
+pub fn execute_schedule(
+    schedule: &FluxSchedule,
+    initial_bpm: f64,
+) -> Result<ConductedResult, ScheduleError> {
     let mut state = ConductorState::new(initial_bpm);
-    let mut events = Vec::new();
-    let mut barrier_signaled: Vec<String> = Vec::new();
-
-    for op in &schedule.ops {
-        let event = match op {
-            FluxOp::Wait(ms) => {
-                state.time_ms += ms;
-                ConductedEvent {
-                    time_ms: state.time_ms,
-                    event: ConductedEventType::Wait(*ms),
-                }
-            }
-            FluxOp::Signal(agent_id) => {
-                if !state.active_agents.contains(agent_id) {
-                    state.active_agents.push(agent_id.clone());
-                }
-                barrier_signaled.push(agent_id.clone());
-                ConductedEvent {
-                    time_ms: state.time_ms,
-                    event: ConductedEventType::SignalFired(agent_id.clone()),
-                }
-            }
-            FluxOp::SyncBarrier(n) => {
-                let achieved = barrier_signaled.len();
-                let reached = achieved >= *n;
-                if reached {
-                    barrier_signaled.clear();
-                    state.pending_barriers = 0;
-                } else {
-                    state.pending_barriers = *n - achieved;
-                }
-                ConductedEvent {
-                    time_ms: state.time_ms,
-                    event: ConductedEventType::BarrierReached {
-                        required: *n,
-                        achieved,
-                    },
-                }
-            }
-            FluxOp::TempoChange(bpm) => {
-                let from = state.current_bpm;
-                state.current_bpm = *bpm;
-                ConductedEvent {
-                    time_ms: state.time_ms,
-                    event: ConductedEventType::TempoChanged { from, to: *bpm },
-                }
-            }
-            FluxOp::CadenceSet(agent_id, _cadence) => {
-                ConductedEvent {
-                    time_ms: state.time_ms,
-                    event: ConductedEventType::CadenceSet {
-                        agent_id: agent_id.clone(),
-                    },
-                }
-            }
-            FluxOp::Halt => {
-                ConductedEvent {
-                    time_ms: state.time_ms,
-                    event: ConductedEventType::Halted,
-                }
-            }
-        };
-        events.push(event);
-    }
-
-    ConductedResult {
+    let events = schedule
+        .ops
+        .iter()
+        .map(|op| step(&mut state, op))
+        .collect::<Result<_, _>>()?;
+    Ok(ConductedResult {
         events,
         final_state: state,
-    }
+    })
 }
 
-/// Step through a single FluxOp, updating the conductor state.
-pub fn step(state: &mut ConductorState, op: &FluxOp) -> ConductedEvent {
-    match op {
+/// Apply one op. A barrier does not block: it reports how many different agents
+/// have signalled, and `pending_barriers` is how many are still missing.
+pub fn step(state: &mut ConductorState, op: &FluxOp) -> Result<ConductedEvent, ScheduleError> {
+    let event = match op {
         FluxOp::Wait(ms) => {
-            state.time_ms += ms;
-            ConductedEvent {
-                time_ms: state.time_ms,
-                event: ConductedEventType::Wait(*ms),
+            let time = state.time_ms + ms;
+            if !(*ms >= 0.0 && time.is_finite()) {
+                return Err(ScheduleError::BadValue);
             }
+            state.time_ms = time;
+            ConductedEventType::Wait(*ms)
         }
         FluxOp::Signal(agent_id) => {
-            if !state.active_agents.contains(agent_id) {
-                state.active_agents.push(agent_id.clone());
+            for list in [&mut state.active_agents, &mut state.signaled] {
+                if !list.contains(agent_id) {
+                    list.push(agent_id.clone());
+                }
             }
-            ConductedEvent {
-                time_ms: state.time_ms,
-                event: ConductedEventType::SignalFired(agent_id.clone()),
-            }
+            ConductedEventType::SignalFired(agent_id.clone())
         }
         FluxOp::SyncBarrier(n) => {
-            state.pending_barriers = *n;
-            ConductedEvent {
-                time_ms: state.time_ms,
-                event: ConductedEventType::BarrierReached {
-                    required: *n,
-                    achieved: 0,
-                },
+            let achieved = state.signaled.len();
+            state.pending_barriers = n.saturating_sub(achieved);
+            if achieved >= *n {
+                state.signaled.clear();
+            }
+            ConductedEventType::BarrierReached {
+                required: *n,
+                achieved,
             }
         }
         FluxOp::TempoChange(bpm) => {
+            if !(bpm.is_finite() && *bpm > 0.0) {
+                return Err(ScheduleError::BadValue);
+            }
             let from = state.current_bpm;
             state.current_bpm = *bpm;
-            ConductedEvent {
-                time_ms: state.time_ms,
-                event: ConductedEventType::TempoChanged { from, to: *bpm },
-            }
+            ConductedEventType::TempoChanged { from, to: *bpm }
         }
-        FluxOp::CadenceSet(agent_id, _) => {
-            ConductedEvent {
-                time_ms: state.time_ms,
-                event: ConductedEventType::CadenceSet {
-                    agent_id: agent_id.clone(),
-                },
-            }
-        }
-        FluxOp::Halt => {
-            ConductedEvent {
-                time_ms: state.time_ms,
-                event: ConductedEventType::Halted,
-            }
-        }
-    }
+        FluxOp::CadenceSet(agent_id, _) => ConductedEventType::CadenceSet {
+            agent_id: agent_id.clone(),
+        },
+        FluxOp::Halt => ConductedEventType::Halted,
+    };
+    Ok(ConductedEvent {
+        time_ms: state.time_ms,
+        event,
+    })
 }
 
 #[cfg(test)]
@@ -170,7 +109,7 @@ mod tests {
             total_duration_ms: 250.0,
             agent_count: 0,
         };
-        let result = execute_schedule(&schedule, 120.0);
+        let result = execute_schedule(&schedule, 120.0).unwrap();
         assert_eq!(result.final_state.time_ms, 250.0);
     }
 
@@ -181,9 +120,12 @@ mod tests {
             total_duration_ms: 0.0,
             agent_count: 1,
         };
-        let result = execute_schedule(&schedule, 120.0);
+        let result = execute_schedule(&schedule, 120.0).unwrap();
         assert!(result.final_state.active_agents.contains(&"agent-a".into()));
-        let fired = result.events.iter().any(|e| matches!(&e.event, ConductedEventType::SignalFired(id) if id == "agent-a"));
+        let fired = result
+            .events
+            .iter()
+            .any(|e| matches!(&e.event, ConductedEventType::SignalFired(id) if id == "agent-a"));
         assert!(fired);
     }
 
@@ -194,7 +136,7 @@ mod tests {
             total_duration_ms: 0.0,
             agent_count: 0,
         };
-        let result = execute_schedule(&schedule, 120.0);
+        let result = execute_schedule(&schedule, 120.0).unwrap();
         assert_eq!(result.final_state.current_bpm, 140.0);
     }
 
@@ -209,8 +151,11 @@ mod tests {
             total_duration_ms: 0.0,
             agent_count: 2,
         };
-        let result = execute_schedule(&schedule, 120.0);
-        let barrier_event = result.events.iter().find(|e| matches!(&e.event, ConductedEventType::BarrierReached { .. }));
+        let result = execute_schedule(&schedule, 120.0).unwrap();
+        let barrier_event = result
+            .events
+            .iter()
+            .find(|e| matches!(&e.event, ConductedEventType::BarrierReached { .. }));
         assert!(barrier_event.is_some());
         if let Some(e) = barrier_event {
             if let ConductedEventType::BarrierReached { required, achieved } = &e.event {
@@ -227,7 +172,7 @@ mod tests {
             total_duration_ms: 0.0,
             agent_count: 0,
         };
-        let result = execute_schedule(&schedule, 120.0);
+        let result = execute_schedule(&schedule, 120.0).unwrap();
         let halted = result.events.last().unwrap();
         assert!(matches!(halted.event, ConductedEventType::Halted));
     }
@@ -247,7 +192,7 @@ mod tests {
             total_duration_ms: 1000.0,
             agent_count: 2,
         };
-        let result = execute_schedule(&schedule, 100.0);
+        let result = execute_schedule(&schedule, 100.0).unwrap();
         assert_eq!(result.final_state.time_ms, 1000.0);
         assert_eq!(result.final_state.current_bpm, 120.0);
         assert_eq!(result.final_state.active_agents.len(), 2);
@@ -257,7 +202,7 @@ mod tests {
     #[test]
     fn test_step_function() {
         let mut state = ConductorState::new(120.0);
-        let e = step(&mut state, &FluxOp::Wait(100.0));
+        let e = step(&mut state, &FluxOp::Wait(100.0)).unwrap();
         assert_eq!(state.time_ms, 100.0);
         assert!(matches!(e.event, ConductedEventType::Wait(100.0)));
     }
